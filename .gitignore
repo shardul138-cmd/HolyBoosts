@@ -1,0 +1,13 @@
+.env
+__pycache__/
+*.py[cod]
+*.db
+transcripts/*
+!transcripts/.gitkeep
+assets/banner.png
+.venv/
+.pytest_cache/
+*.zip
+.env.*
+!.env.example
+*.log
