@@ -11,7 +11,7 @@ class HolyBot(commands.Bot):
  async def setup_hook(self):
   import aiohttp
   await self.db.open();self.http_session=aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12))
-  for ext in ('cogs.tickets','cogs.panel','cogs.staff','cogs.admin','cogs.replacement','cogs.leaderboard'):await self.load_extension(ext)
+  for ext in ('cogs.tickets','cogs.panel','cogs.staff','cogs.admin','cogs.replacement','cogs.leaderboard','cogs.help'):await self.load_extension(ext)
   from cogs.tickets import register_persistent_views
   register_persistent_views(self)
   if Config.guild_id:
