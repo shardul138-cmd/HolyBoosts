@@ -30,6 +30,7 @@ class Leaderboard(commands.Cog):
     @app_commands.command(name='staff-leaderboard',description='Paginated staff ticket leaderboard')
     async def leaderboard(self,i):
         if not await is_staff_user(self.bot,i.user):return await i.response.send_message('Staff only.',ephemeral=True)
+        await i.response.defer(ephemeral=True,thinking=True)
         ids=await self.bot.db.all('SELECT staff_id FROM staff UNION SELECT staff_id FROM claims')
         rows=[]
         for item in ids:
@@ -40,5 +41,5 @@ class Leaderboard(commands.Cog):
             rows.append({'staff_id':sid,'claims':claimed,'resolved':(t or {}).get('resolved') or 0,'assigned':(t or {}).get('assigned') or 0})
         rows.sort(key=lambda x:(-x['claims'],-x['resolved'],x['staff_id']))
         view=BoardView(self.bot,i.guild.id,rows);view.owner_id=i.user.id
-        await i.response.send_message(embed=await view.render(),view=view,ephemeral=True)
+        await i.followup.send(embed=await view.render(),view=view,ephemeral=True)
 async def setup(bot):await bot.add_cog(Leaderboard(bot))

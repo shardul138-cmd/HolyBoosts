@@ -47,13 +47,14 @@ async def apply_claim_permissions(bot, channel, staff_member, ticket, category):
 async def make_ticket(inter,cat,invoice=None):
     guild=inter.guild
     if not guild: return await inter.response.send_message('Tickets can only be opened in a server.',ephemeral=True)
+    await inter.response.defer(ephemeral=True,thinking=True)
     verified=None
     if cat!='Support':
         try: verified=await SellAuthClient(inter.client.http_session).verify(invoice,inter.user.id,replacement=cat=='Replacement',db=inter.client.db)
-        except SellAuthError as exc: return await inter.response.send_message(str(exc),ephemeral=True)
+        except SellAuthError as exc: return await inter.followup.send(str(exc),ephemeral=True)
         await log_event(inter.client,'invoice_verified',actor=inter.user.id,detail=f'{verified["invoice_id"]} · {verified["status"]}')
     existing=await inter.client.db.list_tickets("WHERE opener_id=? AND category=? AND ifnull(invoice_id,'')=ifnull(?,'') AND status NOT IN ('Closed','Archived')",(inter.user.id,cat,invoice or ''))
-    if existing:return await inter.response.send_message(f"You already have an active ticket: <#{existing[0]['channel_id']}>",ephemeral=True)
+    if existing:return await inter.followup.send(f"You already have an active ticket: <#{existing[0]['channel_id']}>",ephemeral=True)
     overwrites=ticket_overwrites(guild,inter.user)
     for uid in set(Config.owner_ids) | set(await inter.client.db.owners()):
         member=guild.get_member(uid)
@@ -63,14 +64,14 @@ async def make_ticket(inter,cat,invoice=None):
         if role:overwrites[role]=discord.PermissionOverwrite(view_channel=True,send_messages=True,read_message_history=True)
     slug=''.join(c.lower() if c.isalnum() else '-' for c in inter.user.name)[:30].strip('-') or 'customer'
     try: channel=await guild.create_text_channel(f'{CATS[cat]}-{slug}',overwrites=overwrites,reason='HOLY BOOSTS ticket')
-    except discord.HTTPException:return await inter.response.send_message('Unable to create a ticket channel. Contact staff.',ephemeral=True)
+    except discord.HTTPException:return await inter.followup.send('Unable to create a ticket channel. Contact staff.',ephemeral=True)
     n=await inter.client.db.create_ticket(channel.id,guild.id,inter.user.id,inter.user.display_name,cat,verified['invoice_id'] if verified else '',verified['product'] if verified else '',verified['status'] if verified else '')
     if n is None:
-        await channel.delete();return await inter.response.send_message('An active duplicate ticket already exists.',ephemeral=True)
+        await channel.delete();return await inter.followup.send('An active duplicate ticket already exists.',ephemeral=True)
     t=await inter.client.db.ticket(n)
     await channel.send(content=inter.user.mention,embed=ticket_embed(t),view=TicketActions())
     await log_event(inter.client,'created',n,inter.user.id,cat)
-    await inter.response.send_message(f'Your ticket is open: {channel.mention}',ephemeral=True)
+    await inter.followup.send(f'Your ticket is open: {channel.mention}',ephemeral=True)
 
 class InvoiceModal(discord.ui.Modal):
     def __init__(self,category):
@@ -130,11 +131,12 @@ async def do_claim(i):
     dest=i.guild.get_channel(category)
     if dest is None:return await i.response.send_message('Your configured staff category no longer exists.',ephemeral=True)
     if not await i.client.db.claim(t['ticket_no'],i.user.id,i.user.display_name):return await i.response.send_message('This ticket has already been claimed by another staff member.',ephemeral=True)
+    await i.response.defer(ephemeral=True,thinking=True)
     try:await apply_claim_permissions(i.client,i.channel,i.user,t,dest)
     except discord.HTTPException:
         logging.exception('Claim permissions failed')
-        return await i.response.send_message('Claim was recorded but channel permissions could not be fully updated; contact an owner.',ephemeral=True)
-    await log_event(i.client,'claimed',t['ticket_no'],i.user.id);await refresh(i);await i.response.send_message('Ticket claimed.',ephemeral=True)
+        return await i.followup.send('Claim was recorded but channel permissions could not be fully updated; contact an owner.',ephemeral=True)
+    await log_event(i.client,'claimed',t['ticket_no'],i.user.id);await refresh(i);await i.followup.send('Ticket claimed.',ephemeral=True)
 
 class RateView(discord.ui.View):
     def __init__(self,bot,ticket_no,user_id):super().__init__(timeout=86400);self.bot=bot;self.ticket_no=ticket_no;self.user_id=user_id
@@ -159,15 +161,16 @@ class CloseConfirm(discord.ui.View):
     def __init__(self,n):super().__init__(timeout=60);self.n=n
     @discord.ui.button(label='Confirm close',style=discord.ButtonStyle.danger)
     async def yes(self,i,b):
+        await i.response.defer(ephemeral=True,thinking=True)
         t=await i.client.db.ticket(self.n)
         channel=i.client.get_channel(t['channel_id'])
-        if not channel:return await i.response.send_message('Ticket channel no longer exists.',ephemeral=True)
+        if not channel:return await i.followup.send('Ticket channel no longer exists.',ephemeral=True)
         msgs=[m async for m in channel.history(limit=None,oldest_first=True)]
         try:
             path=await save_transcript(t,msgs,Config.transcript_path);await i.client.db.save_transcript(self.n,path)
             await log_event(i.client,'transcript_generated',self.n,i.user.id,path)
         except Exception:
-            logging.exception('Transcript generation failed');return await i.response.send_message('Could not generate transcript; ticket left open.',ephemeral=True)
+            logging.exception('Transcript generation failed');return await i.followup.send('Could not generate transcript; ticket left open.',ephemeral=True)
         customer=i.client.get_user(t['opener_id'])
         if customer is None:
             try:customer=await i.client.fetch_user(t['opener_id'])
@@ -184,7 +187,7 @@ class CloseConfirm(discord.ui.View):
             else:await log_event(i.client,'customer_dm_failed',self.n,i.user.id,'DMs disabled/unavailable; transcript stored locally')
         await i.client.db.update(self.n,status='Closed',closer_id=i.user.id)
         await log_event(i.client,'closed',self.n,i.user.id)
-        await i.response.send_message('Ticket closed; transcript saved and customer DM/rating prompt attempted.',ephemeral=True)
+        await i.followup.send('Ticket closed; transcript saved and customer DM/rating prompt attempted.',ephemeral=True)
         try:await channel.delete(reason=f'Closed by {i.user}')
         except discord.HTTPException:pass
     @discord.ui.button(label='Cancel',style=discord.ButtonStyle.secondary)

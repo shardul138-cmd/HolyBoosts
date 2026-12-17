@@ -53,8 +53,9 @@ class Staff(commands.Cog):
     @app_commands.command(name='reset-claims',description='Reset staff lifetime claims (owner only)')
     async def reset(self,i):
         if not await is_owner(self.bot,i.user.id): return await i.response.send_message('Owner only.',ephemeral=True)
+        await i.response.defer(ephemeral=True,thinking=True)
         members=[m for m in i.guild.members if not m.bot and await is_staff_user(self.bot,m)]
         members=[m for m in members if m.id!=i.user.id]
-        if not members:return await i.response.send_message('No eligible staff found (an owner cannot reset their own claims).',ephemeral=True)
-        await i.response.send_message('Select a staff member. You cannot reset your own claims.',view=ResetPicker(i.user.id,members),ephemeral=True)
+        if not members:return await i.followup.send('No eligible staff found (an owner cannot reset their own claims).',ephemeral=True)
+        await i.followup.send('Select a staff member. You cannot reset your own claims.',view=ResetPicker(i.user.id,members),ephemeral=True)
 async def setup(bot): await bot.add_cog(Staff(bot))
